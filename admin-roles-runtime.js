@@ -31,11 +31,9 @@ async function readRemoteState(){
 
 async function fetchReservedTimes(date,brand){
   if(!date)return new Set();
-  if(isMiddleAdmin()){const result=await adminApi('reserved_slots',{date,brand});return new Set(result.times||[])}
-  if(isFinalAdmin())return new Set([
-    ...books.filter(b=>!b.completed&&b.date===date&&b.brand===brand).map(b=>String(b.time||'')),
-    ...schedules.filter(x=>x.date===date&&(x.brand==null||x.brand===brand)).flatMap(x=>x.times||[])
-  ]);
+  if(isMiddleAdmin()||isFinalAdmin()){ // Use the server's brand/date calendar; season is intentionally not part of availability.
+    const result=await adminApi('reserved_slots',{date,brand});return new Set(result.times||[])
+  }
   const response=await supabaseFetch('rest/v1/rpc/shoeapp_reserved_slots',{method:'POST',cache:'no-store',body:JSON.stringify({p_slot_date:date,p_brand:brand||current?.brand})});
   if(!response.ok){const result=await response.json().catch(()=>({}));throw new Error(result.message||'전 브랜드 예약 시간을 불러오지 못했습니다.')}
   return new Set((await response.json()).map(row=>String(row.slot_time||'')));
@@ -67,17 +65,18 @@ function openScheduleForm(date,id=''){
   if(!isFinalAdmin()&&!isMiddleAdmin()){toast('관리자만 일정을 관리할 수 있습니다.');return}
   const old=schedules.find(x=>x.id===id);
   if(old&&!isFinalAdmin()&&(old.brand===null||!managerBrands.includes(old.brand))){toast('배정된 브랜드 일정만 수정할 수 있습니다.');return}
-  const options=isFinalAdmin()?[['','공통 일정'],...BRANDS.map(brand=>[brand,brand])]:managerBrands.map(brand=>[brand,brand]);
-  const defaultBrand=old?old.brand:(isFinalAdmin()?(filterBrand!=='전체'?filterBrand:''):(managerBrands.includes(filterBrand)?filterBrand:managerBrands[0]||''));
+  const commonValue='__common__';
+  const options=isFinalAdmin()?[[commonValue,'공통 일정'],...BRANDS.map(brand=>[brand,brand])]:managerBrands.map(brand=>[brand,brand]);
+  const defaultBrand=old?(old.brand||commonValue):(isFinalAdmin()?(filterBrand!=='전체'?filterBrand:commonValue):(managerBrands.includes(filterBrand)?filterBrand:managerBrands[0]||''));
   const times=Array.from({length:23},(_,n)=>{const i=n+15;return String(Math.floor(i/2)).padStart(2,'0')+':'+(i%2?'30':'00')});
   document.getElementById('modal').innerHTML=`<div class="modal"><div class="modal-top"><h2>${old?'관리 일정 변경':date+' 일정 등록'}</h2><button class="close" onclick="closeModal()">×</button></div><form onsubmit="saveSchedule(event,'${h(date)}','${h(old?.id||'')}')"><div class="formrow"><label>일정명</label><input name="title" maxlength="80" required value="${h(old?.title||'')}"></div><div class="formrow" style="margin-top:12px"><label>브랜드 범위</label><select name="scheduleBrand" required>${options.map(([value,label])=>`<option value="${h(value)}" ${value===defaultBrand?'selected':''}>${h(label)}</option>`).join('')}</select></div><div class="formrow" style="margin-top:12px"><label>시간대 복수 선택</label><div class="schedule-time-actions"><button type="button" class="btn light small" onclick="setScheduleTimeSelection(true)">전체 선택</button><button type="button" class="btn light small" onclick="setScheduleTimeSelection(false)">전체 취소</button></div><div class="time-choices">${times.map(time=>`<label><input type="checkbox" name="scheduleTimes" value="${time}" ${old?.times?.includes(time)?'checked':''}>${time}</label>`).join('')}</div></div><div class="modal-actions">${old?`<button type="button" class="btn light danger" onclick="deleteSchedule('${h(old.id)}')">일정 삭제</button>`:''}<button type="button" class="btn light" onclick="closeModal()">취소</button><button class="btn">저장</button></div></form></div>`;
   document.getElementById('modal').classList.add('show');
 }
 async function saveSchedule(event,date,id){
-  event.preventDefault();const form=event.target,formData=new FormData(form),title=String(formData.get('title')||'').trim(),times=[...form.querySelectorAll('[name="scheduleTimes"]:checked')].map(item=>item.value).sort(),brand=String(formData.get('scheduleBrand')||'')||null;
+  event.preventDefault();const form=event.target,formData=new FormData(form),title=String(formData.get('title')||'').trim(),times=[...form.querySelectorAll('[name="scheduleTimes"]:checked')].map(item=>item.value).sort(),brand=String(formData.get('scheduleBrand')||'');const scheduleBrand=brand==='__common__'?null:brand||null;
   if(!title||!times.length){toast('일정명과 시간을 선택해 주세요.');return}
-  if(!isFinalAdmin()&&(!brand||!managerBrands.includes(brand))){toast('배정된 브랜드만 일정을 등록할 수 있습니다.');return}
-  try{await adminApi('schedule_save',{schedule:{id:id||undefined,date,title,times,brand}});await readRemoteState();closeModal();render();toast('관리 일정이 저장되었습니다.')}
+  if(!isFinalAdmin()&&(!scheduleBrand||!managerBrands.includes(scheduleBrand))){toast('배정된 브랜드만 일정을 등록할 수 있습니다.');return}
+  try{await adminApi('schedule_save',{schedule:{id:id||undefined,date,title,times,brand:scheduleBrand}});await readRemoteState();closeModal();render();toast('관리 일정이 저장되었습니다.')}
   catch(error){toast(error.message||'일정을 저장하지 못했습니다.')}
 }
 async function deleteSchedule(id){
