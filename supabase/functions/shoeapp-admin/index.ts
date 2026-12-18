@@ -159,13 +159,28 @@ function validTimes(times: unknown): times is string[] {
     && new Set(times).size === times.length;
 }
 
+function occupiedBookingSlots(bookings: any[], date: string): Set<string> {
+  const groups = new Map<string, { start: string; samples: Set<string> }>();
+  for (const booking of bookings) {
+    if (booking.completed || booking.date !== date || !booking.time) continue;
+    const key = String(booking.groupId || booking.id || booking.sample || booking.title || booking.time) + '|' + String(booking.time);
+    const group = groups.get(key) || { start: String(booking.time), samples: new Set<string>() };
+    group.samples.add(String(booking.sample || booking.title || booking.id || key)); groups.set(key, group);
+  }
+  const slots = new Set<string>();
+  for (const group of groups.values()) {
+    const [hour, minute] = group.start.split(':').map(Number), base = hour * 60 + minute;
+    for (let index = 0; index < group.samples.size; index++) { const value = base + index * 30; slots.add(String(Math.floor(value / 60)).padStart(2, '0') + ':' + String(value % 60).padStart(2, '0')); }
+  }
+  return slots;
+}
+
 async function scheduleConflicts(date: string, brand: string | null, times: string[], skipId = "") {
   const targetBrands = brand ? [brand] : BRANDS;
   const rows = await readRows(targetBrands);
   for (const row of rows) {
-    for (const booking of Array.isArray(row.payload?.books) ? row.payload.books : []) {
-      if (!booking.completed && booking.date === date && times.includes(String(booking.time || ""))) return true;
-    }
+    const occupied = occupiedBookingSlots(Array.isArray(row.payload?.books) ? row.payload.books : [], date);
+    if (times.some((time) => occupied.has(time))) return true;
   }
   const schedules = await readSchedules();
   return schedules.some((schedule) => schedule.id !== skipId
@@ -438,9 +453,7 @@ Deno.serve(async (request) => {
       const rows = await readRows([brand]);
       const reserved = new Set<string>();
       for (const row of rows) {
-        for (const booking of Array.isArray(row.payload?.books) ? row.payload.books : []) {
-          if (!booking.completed && booking.date === date && booking.time) reserved.add(String(booking.time));
-        }
+        for (const time of occupiedBookingSlots(Array.isArray(row.payload?.books) ? row.payload.books : [], date)) reserved.add(time);
         for (const legacy of Array.isArray(row.payload?.schedules) ? row.payload.schedules : []) {
           if (legacy.date === date) for (const time of legacy.times || []) reserved.add(String(time));
         }
