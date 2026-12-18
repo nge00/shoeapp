@@ -313,7 +313,16 @@ Deno.serve(async (request) => {
       const response = await rest("shoeapp?on_conflict=brand", {
         method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify(body.rows),
       });
-      if (!response.ok) return json({ error: "브랜드 데이터를 저장하지 못했습니다." }, 502, origin);
+      if (!response.ok) {
+        const detail = await response.text();
+        let message = "브랜드 데이터를 저장하지 못했습니다.";
+        try {
+          const databaseError = JSON.parse(detail);
+          if (typeof databaseError.message === "string" && databaseError.message) message = databaseError.message;
+        } catch { /* Keep the safe fallback message for non-JSON responses. */ }
+        console.error("shoeapp data save failed", response.status, detail.slice(0, 400));
+        return json({ error: message }, 502, origin);
+      }
       return json({ ok: true }, 200, origin);
     }
 
