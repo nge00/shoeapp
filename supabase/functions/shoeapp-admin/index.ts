@@ -255,8 +255,12 @@ Deno.serve(async (request) => {
           date: String(booking.date || ""),
           time: String(booking.time || ""),
           sample: String(booking.sample || booking.title || "미팅"),
+          status: String(booking.status || ""),
+          booker: String(booking.booker || ""),
+          season: String(booking.season || ""),
           room: String(booking.room || ""),
           completed: booking.completed === true,
+          completedAt: String(booking.completedAt || ""),
         }))
       );
       return json({ rows, schedules: await readSchedules(), calendarBookings, role: session.role, managerSlot: session.managerSlot, brands: allowedBrands }, 200, origin);
