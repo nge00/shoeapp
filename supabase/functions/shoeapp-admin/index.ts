@@ -450,12 +450,16 @@ Deno.serve(async (request) => {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !allowedBrands.includes(brand)) {
         return json({ error: "예약 날짜와 담당 브랜드를 확인해 주세요." }, 400, origin);
       }
-      const rows = await readRows([brand]);
+      // A meeting reserves the time globally across brands. Fetch every brand's
+      // bookings here so a manager cannot accidentally overlap another brand.
+      const rows = await readRows(BRANDS);
       const reserved = new Set<string>();
       for (const row of rows) {
         for (const time of occupiedBookingSlots(Array.isArray(row.payload?.books) ? row.payload.books : [], date)) reserved.add(time);
-        for (const legacy of Array.isArray(row.payload?.schedules) ? row.payload.schedules : []) {
-          if (legacy.date === date) for (const time of legacy.times || []) reserved.add(String(time));
+        if (row.brand === brand) {
+          for (const legacy of Array.isArray(row.payload?.schedules) ? row.payload.schedules : []) {
+            if (legacy.date === date) for (const time of legacy.times || []) reserved.add(String(time));
+          }
         }
       }
       for (const schedule of await readSchedules()) {
