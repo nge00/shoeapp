@@ -29,13 +29,12 @@ async function readRemoteState(){
   schedules=(await scheduleResponse.json()).map(row=>({id:row.id,date:row.schedule_date,title:row.title,times:row.times,brand:row.brand}));season=state.season||'';
 }
 
-async function fetchReservedTimes(date,brand){
-  if(!date)return new Set();
-  if(isMiddleAdmin()||isFinalAdmin()){ // Use the server's brand/date calendar; season is intentionally not part of availability.
-    const result=await adminApi('reserved_slots',{date,brand});return new Set(result.times||[])
-  }
-  const response=await supabaseFetch('rest/v1/rpc/shoeapp_reserved_slots',{method:'POST',cache:'no-store',body:JSON.stringify({p_slot_date:date,p_brand:brand||current?.brand})});
-  if(!response.ok){const result=await response.json().catch(()=>({}));throw new Error(result.message||'전 브랜드 예약 시간을 불러오지 못했습니다.')}
+function meetingRoomName(room){const names=['소싱본부 신발쇼룸','소싱본부 대회의실','성능평가팀 평가실','그 외 미팅룸'];const i=['미팅룸 A','미팅룸 B','미팅룸 C','미팅룸 D'].indexOf(room);return i>=0?names[i]:names.includes(room)?room:names[0]}
+async function fetchReservedTimes(date,brand,room){
+  if(!date||!room)return new Set();
+  if(isMiddleAdmin()||isFinalAdmin()){const result=await adminApi('reserved_slots',{date,brand,room});return new Set(result.times||[])}
+  const response=await supabaseFetch('rest/v1/rpc/shoeapp_reserved_slots',{method:'POST',cache:'no-store',body:JSON.stringify({p_slot_date:date,p_brand:(brand||current?.brand||'')+'|'+room})});
+  if(!response.ok){const result=await response.json().catch(()=>({}));throw new Error(result.message||'미팅룸 예약 시간을 불러오지 못했습니다.')}
   return new Set((await response.json()).map(row=>String(row.slot_time||'')));
 }
 
@@ -92,7 +91,7 @@ async function refreshBookingTimes(){
  if(!host)return;const inputs=[...host.querySelectorAll('input[name="time"]')],selected=inputs.find(input=>input.checked)?.value||'',itemCount=host.closest('form')?.querySelectorAll('#bookingSample input[name="sample"]:checked').length||0;
  if(!date){inputs.forEach(input=>{input.disabled=false;input.nextElementSibling.textContent=input.value});if(status)status.textContent='날짜를 선택하면 예약된 시간이 표시됩니다.';return}
  if(status)status.textContent='예약 가능 시간을 확인하고 있습니다.';inputs.forEach(input=>input.disabled=true);
- try{const reserved=await fetchReservedTimes(date,brand);if(requestId!==bookingTimeRequestId)return;const edit=editingBookingIndex>=0?books[editingBookingIndex]:null,editRows=edit?.groupId?books.filter(item=>item.groupId===edit.groupId&&item.date===date):edit?.date===date?[edit]:[],ownSlots=new Set(editRows.flatMap(item=>bookingDurationSlots(item.time,new Set(editRows.map(row=>row.sample||row.title)).size)));inputs.forEach(input=>{const occupied=bookingDurationSlots(input.value,itemCount||1),blocked=occupied.some(time=>reserved.has(time)&&!ownSlots.has(time));input.disabled=blocked;input.nextElementSibling.textContent=input.value+(blocked?' (예약됨)':'');if(blocked&&input.checked)input.checked=false});if(selected&&inputs.some(input=>input.value===selected&&input.disabled))toast('선택한 샘플 수만큼 연속 예약할 수 없는 시간입니다.');if(status)status.textContent='샘플 '+itemCount+'개 · '+(itemCount*30)+'분 예약됩니다. 회색 시간은 예약된 구간과 겹쳐 선택할 수 없습니다.'}
+ try{const room=document.querySelector('#modal select[name="room"]')?.value;const reserved=await fetchReservedTimes(date,brand,room);if(requestId!==bookingTimeRequestId)return;const edit=editingBookingIndex>=0?books[editingBookingIndex]:null,editRows=edit?.groupId?books.filter(item=>item.groupId===edit.groupId&&item.date===date&&meetingRoomName(item.room)===meetingRoomName(room)):edit?.date===date&&meetingRoomName(edit.room)===meetingRoomName(room)?[edit]:[],ownSlots=new Set(editRows.flatMap(item=>bookingDurationSlots(item.time,new Set(editRows.map(row=>row.sample||row.title)).size)));inputs.forEach(input=>{const occupied=bookingDurationSlots(input.value,itemCount||1),blocked=occupied.some(time=>reserved.has(time)&&!ownSlots.has(time));input.disabled=blocked;input.nextElementSibling.textContent=input.value+(blocked?' (예약됨)':'');if(blocked&&input.checked)input.checked=false});if(selected&&inputs.some(input=>input.value===selected&&input.disabled))toast('선택한 샘플 수만큼 연속 예약할 수 없는 시간입니다.');if(status)status.textContent='샘플 '+itemCount+'개 · '+(itemCount*30)+'분 예약됩니다. 선택한 미팅룸의 예약 시간은 선택할 수 없습니다.'}
  catch(error){if(requestId!==bookingTimeRequestId)return;inputs.forEach(input=>{input.disabled=true;input.nextElementSibling.textContent=input.value+' (조회 실패)'});if(status)status.textContent='예약 가능 시간을 불러오지 못했습니다.';toast(error.message||'예약 가능 시간을 불러오지 못했습니다.')}
 }
 

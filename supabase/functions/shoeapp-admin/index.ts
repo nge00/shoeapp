@@ -461,10 +461,15 @@ Deno.serve(async (request) => {
       }
       // A meeting reserves the time globally across brands. Fetch every brand's
       // bookings here so a manager cannot accidentally overlap another brand.
+      const room = String(body.room || '');
+      if (!room) return json({ error: '미팅룸을 선택해 주세요.' }, 400, origin);
+      const roomNames: Record<string,string> = {'미팅룸 A':'소싱본부 신발쇼룸','미팅룸 B':'소싱본부 대회의실','미팅룸 C':'성능평가팀 평가실','미팅룸 D':'그 외 미팅룸'};
+      const roomName = (value: string) => roomNames[value] || value || '소싱본부 신발쇼룸';
+      if (!['소싱본부 신발쇼룸','소싱본부 대회의실','성능평가팀 평가실','그 외 미팅룸'].includes(roomName(room))) return json({ error: '미팅룸을 확인해 주세요.' }, 400, origin);
       const rows = await readRows(BRANDS);
       const reserved = new Set<string>();
       for (const row of rows) {
-        for (const time of occupiedBookingSlots(Array.isArray(row.payload?.books) ? row.payload.books : [], date)) reserved.add(time);
+        for (const time of occupiedBookingSlots((Array.isArray(row.payload?.books) ? row.payload.books : []).filter((booking: any) => roomName(String(booking.room || '')) === roomName(room)), date)) reserved.add(time);
         if (row.brand === brand) {
           for (const legacy of Array.isArray(row.payload?.schedules) ? row.payload.schedules : []) {
             if (legacy.date === date) for (const time of legacy.times || []) reserved.add(String(time));
