@@ -466,10 +466,13 @@ Deno.serve(async (request) => {
       const roomNames: Record<string,string> = {'미팅룸 A':'소싱본부 신발쇼룸','미팅룸 B':'소싱본부 대회의실','미팅룸 C':'성능평가팀 평가실','미팅룸 D':'그 외 미팅룸'};
       const roomName = (value: string) => roomNames[value] || value || '소싱본부 신발쇼룸';
       if (!['소싱본부 신발쇼룸','소싱본부 대회의실','성능평가팀 평가실','그 외 미팅룸'].includes(roomName(room))) return json({ error: '미팅룸을 확인해 주세요.' }, 400, origin);
+      const managerAssignments = await assignments();
+      const managerSlots = new Set(managerAssignments.filter((item: any) => item.brand === brand).map((item: any) => item.manager_slot));
+      const sameManagerBrands = new Set<string>([brand, ...managerAssignments.filter((item: any) => managerSlots.has(item.manager_slot)).map((item: any) => item.brand)]);
       const rows = await readRows(BRANDS);
       const reserved = new Set<string>();
       for (const row of rows) {
-        for (const time of occupiedBookingSlots((Array.isArray(row.payload?.books) ? row.payload.books : []).filter((booking: any) => roomName(String(booking.room || '')) === roomName(room)), date)) reserved.add(time);
+        for (const time of occupiedBookingSlots((Array.isArray(row.payload?.books) ? row.payload.books : []).filter((booking: any) => roomName(String(booking.room || '')) === roomName(room) || sameManagerBrands.has(row.brand)), date)) reserved.add(time);
         if (row.brand === brand) {
           for (const legacy of Array.isArray(row.payload?.schedules) ? row.payload.schedules : []) {
             if (legacy.date === date) for (const time of legacy.times || []) reserved.add(String(time));
